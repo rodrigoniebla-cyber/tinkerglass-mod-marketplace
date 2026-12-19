@@ -1,0 +1,13 @@
+The Marketplace mod has no web panel and bundles no third-party packages. At run time it uses
+what the goggles' firmware already provides:
+
+  libcurl (dlopen'ed from the firmware), with BoringSSL as its TLS backend
+  busybox unzip, run as the goggles' own /system/bin/busybox
+
+assets/ca.pem is one public root certificate, Google Trust Services' "GTS Root R4"
+(EC P-384, valid to 2036-06-22, SHA-256 34:9D:FA:40:58:C5:E2:63:12:3B:39:8A:E7:95:57:3C:4E:
+13:13:C8:3F:E6:8F:93:55:6C:D5:E8:03:1B:3C:7D), redistributed unmodified as published in Google's
+public root store (pki.goog). It is a certificate, not code.
+
+This mod is licensed under the GNU Affero General Public License v3.0 or later. See LICENSE and
+NOTICE.

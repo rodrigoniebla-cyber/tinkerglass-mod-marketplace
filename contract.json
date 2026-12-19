@@ -1,0 +1,35 @@
+{
+  "$comment": "The marketplace mod's own values (src/*.c). The proxy's URL and the platform id and firmware matrix come from the platform contract (TG_MOD_PROXY, TG_PLATFORM, TG_FIRMWARE_BUILDS in tg_contract.h); paths under the data tree and the tgd it drives are the platform's too.",
+  "market": {
+    "$comment": "What the mod keeps in its data folder (data/marketplace/): the catalog it last read (catalog.json, so the page opens without the network), its log for the Logs screen, the job's state file and its plan. Its status file lives in its run folder (run/marketplace/status). refresh_s: a listing older than this is read again when the page opens.",
+    "state_file": "catalog.json",
+    "log_file": "marketplace.log",
+    "log_max_bytes": 65536,
+    "status_file": "status",
+    "job_file": "job.state",
+    "plan_file": "plan.json",
+    "downloads": "downloads",
+    "job_copy": "marketplace-job",
+    "job_lock": "job.lock",
+    "refresh_s": 600
+  },
+  "proxy": {
+    "$comment": "The mod proxy (docs/mod-proxy.md). ca: where the bundle the mod ships is installed (assets/ca.pem in the mod's manifest: GTS Root R4, the proxy chain's root), which TLS is checked against — the goggles have no CA store, and the catalog is only as trustworthy as that check. timeout_s: one request's whole deadline.",
+    "ca": "mods/marketplace/assets/ca.pem",
+    "timeout_s": 30,
+    "user_agent": "tinkerglass-marketplace/1",
+    "repos_path": "/repos"
+  },
+  "install": {
+    "$comment": "An install is the transaction `tg mod apply` runs from a host: the job builds the next version's tree in an upload stage (the platform's uploads dir) and lets the running tgd commit it (verify every hash, write, atomic swap), so the mod never writes /vendor. settle_s: how long the new version gets, past tgd's health check, to report healthy before the job reverts; poll_ms: its polling interval. max_archive_bytes, max_unpacked_bytes: what one release may be. max_meta_bytes: the release.json the job writes into the tree, checked when the release is read so it is refused then, not at staging.",
+    "settle_s": 90,
+    "poll_ms": 500,
+    "max_archive_bytes": 16777216,
+    "max_unpacked_bytes": 67108864,
+    "max_meta_bytes": 65536
+  },
+  "zip": {
+    "$comment": "busybox's unzip is the only unzip on the goggles.",
+    "unzip": "/system/xbin/busybox"
+  }
+}

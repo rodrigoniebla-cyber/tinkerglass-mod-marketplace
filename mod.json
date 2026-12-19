@@ -1,0 +1,45 @@
+{
+  "schema": 3,
+  "sdk": "^1.5.0",
+  "id": "marketplace",
+  "name": "Marketplace",
+  "version": "0.1.0",
+  "summary": "Install and update mods on the goggles, over Wi-Fi.",
+  "description": "The mod catalog, on the goggles: what the mod proxy offers for this firmware, what is installed and what has a newer version, with each mod's capabilities and requirements before anything changes. Install and Update download the release over the Network mod's joined link, check it against the catalog's digest and its own release.json, build the next version of the install and let the running tgd commit it — the same transaction `tg mod apply` runs from a host, so /vendor is only ever written by tgd — then switch the running session to it and settle it once it reports healthy; a version that does not become healthy goes back to the one before it. TLS is checked against a CA bundle the mod ships, and the proxy's catalog is the trust boundary: there is no on-device signature check. Needs the Network mod joined to a network with Internet over the join on (More → tinkerglass → Mods → Network); the page opens from the More menu and says when there is no catalog. The install runs in a copy of the program under data/, so closing the popup does not stop it.",
+  "authors": ["rodrigoniebla-cyber"],
+  "license": "AGPL-3.0-or-later",
+  "links": {
+    "source": "https://github.com/tinkerglass-org/tinkerglass-mod-marketplace",
+    "issues": "https://github.com/tinkerglass-org/tinkerglass-mod-marketplace/issues"
+  },
+  "platforms": { "zv902": "1.0.1600" },
+  "default": false,
+  "maturity": "beta",
+  "requires": { "network": ">=0.4.0 <1.0.0" },
+  "capabilities": [
+    "reaches the mod proxy over HTTPS through the Network mod's joined link, with the proxy's CA bundle shipped in the mod",
+    "reads the proxy's catalog and saves it, so the page opens without the network",
+    "downloads a mod release into this mod's data folder and checks its digest and every file against its release.json",
+    "builds the next version of the install from the installed one and the new release, and lets tgd commit, switch to, settle or revert it",
+    "a process of its own under data/ for the install, so it outlives the popup and the session's switch",
+    "a row on Home and a page in the console with the catalog state"
+  ],
+  "assets": ["assets/ca.pem"],
+  "build": {
+    "bins": {
+      "marketplace": {
+        "src": ["src/*.c"],
+        "use": ["ui"]
+      }
+    }
+  },
+  "menu": [
+    { "label": "Marketplace", "subtitle": "Install and update mods over Wi-Fi", "run": "marketplace", "priority": 270 }
+  ],
+  "home": {
+    "order": 15, "glyph": "devices", "idle": "Off", "hint": "Join a network to install mods", "card": true,
+    "footer": "Market", "pills": ["devices"],
+    "logs": [{ "label": "Marketplace", "file": "marketplace.log" }]
+  },
+  "page": { "status": true }
+}

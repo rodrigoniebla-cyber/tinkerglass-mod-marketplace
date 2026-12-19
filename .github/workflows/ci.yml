@@ -1,0 +1,23 @@
+name: Build and release
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  # The mod needs platform SDK 1.5.0 (TG_PLATFORM, TG_MOD_PROXY, TG_FIRMWARE_BUILDS). Pin the platform
+  # commit here once that lands on main: until then this points at main and fails to build, which is
+  # the honest state of a mod that needs an unreleased SDK.
+  build:
+    if: github.ref_type != 'tag'
+    uses: tinkerglass-org/tinkerglass/.github/workflows/mod-build.yaml@main
+  release:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    uses: tinkerglass-org/tinkerglass/.github/workflows/mod-release.yml@main
