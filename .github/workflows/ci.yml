@@ -7,17 +7,43 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+# The mod needs platform SDK 1.5.0 (TG_PLATFORM, TG_MOD_PROXY, TG_FIRMWARE_BUILDS). Until that lands
+# on the platform's main (tinkerglass-org/tinkerglass#274), the platform is taken from the branch
+# carrying it: switch both `uses:` lines to
+# tinkerglass-org/tinkerglass/.github/workflows/<workflow>@<sha> once it is merged.
 jobs:
-  # The mod needs platform SDK 1.5.0 (TG_PLATFORM, TG_MOD_PROXY, TG_FIRMWARE_BUILDS). Pin the platform
-  # commit here once that lands on main: until then this points at main and fails to build, which is
-  # the honest state of a mod that needs an unreleased SDK.
   build:
     if: github.ref_type != 'tag'
-    uses: tinkerglass-org/tinkerglass/.github/workflows/mod-build.yaml@main
+    uses: rodrigoniebla-cyber/tinkerglass/.github/workflows/mod-build.yaml@users/rodrigoniebla/sdk-platform-proxy
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: rodrigoniebla-cyber/tinkerglass
+          ref: users/rodrigoniebla/sdk-platform-proxy
+          path: platform
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          path: platform/mods-external/marketplace
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+        with:
+          version: 12.23.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: platform/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+        working-directory: platform
+      - run: ./node_modules/.bin/tsx --test --test-force-exit --import=./host/leftovers.ts mods-external/marketplace/test/mp.test.ts
+        working-directory: platform
   release:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     permissions:
       contents: write
       id-token: write
       attestations: write
-    uses: tinkerglass-org/tinkerglass/.github/workflows/mod-release.yml@main
+    uses: rodrigoniebla-cyber/tinkerglass/.github/workflows/mod-release.yml@users/rodrigoniebla/sdk-platform-proxy
