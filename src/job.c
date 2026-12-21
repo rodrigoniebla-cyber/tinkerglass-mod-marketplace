@@ -290,7 +290,7 @@ int mp_job_run(const char *plan_path) {
         if (getentropy(rnd, sizeof rnd) < 0) { snprintf(err, sizeof err, "no randomness for the stage name"); goto failed; }
         char hex[17];
         for (size_t i = 0; i < sizeof rnd; i++) snprintf(hex + 2 * i, 3, "%02x", rnd[i]);
-        snprintf(stage, sizeof stage, "%s/%s", TG_PATH_UPLOADS, hex);
+        snprintf(stage, sizeof stage, "%s/%s/%s", TG_PATH_TMP, MP_MOD, hex);
     }
     {
         char dir[96];
