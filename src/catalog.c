@@ -293,8 +293,8 @@ const mp_variant *mp_catalog_pick(const mp_catalog *c, const char *id, const cha
         if (mp_ver_parse(v->version, &ver) < 0) continue;
         if (!best) { best = v; best_v = ver; continue; }
         int d = mp_ver_cmp(&ver, &best_v);
-        /* one version, several variants (a digest each): the organization's repository first */
-        if (d > 0 || (d == 0 && !strncmp(v->src.url, ORG, strlen(ORG)) && strncmp(best->src.url, ORG, strlen(ORG)))) {
+        /* one version, several variants (a digest each): the organization's repository first on a tie */
+        if (d > 0 || (d == 0 && !strncmp(v->src.url, ORG, strlen(ORG)))) {
             best = v;
             best_v = ver;
         }
