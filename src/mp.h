@@ -98,8 +98,9 @@ void mp_run_path(char *out, size_t n, const char *name);
  * <component>: <text>", which it shows without the leading number and levels by the words in it */
 void mp_log(char level, const char *component, const char *fmt, ...) __attribute__((format(printf, 3, 4)));/* tone/value/detail in run/marketplace/status, the file the console shows */
 void mp_status(const char *tone, const char *value, const char *detail);
-/* data/marketplace/job.state: phase, tone, value, detail and the job's pid; written whole */
-void mp_job_state(const char *phase, const char *tone, const char *value, const char *detail);
+/* data/marketplace/job.state: phase, tone, mod, value, detail and the job's pid; written whole.
+ * mod is the mod id the job is working on right now (""/NULL when no single one applies). */
+void mp_job_state(const char *phase, const char *tone, const char *mod, const char *value, const char *detail);
 /* the pid the job state names, 0 when none or gone */
 int mp_job_pid(void);
 

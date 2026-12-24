@@ -395,10 +395,10 @@ static long long start_time(int pid) {
     return p ? atoll(p) : -1;
 }
 
-void mp_job_state(const char *phase, const char *tone, const char *value, const char *detail) {
-    char path[MP_PATH], text[512];
-    snprintf(text, sizeof text, "pid=%d\nstart=%lld\nphase=%s\ntone=%s\nvalue=%s\ndetail=%s\nsince=%lld\n",
-             (int)getpid(), start_time((int)getpid()), phase, tone, value ? value : "", detail ? detail : "",
+void mp_job_state(const char *phase, const char *tone, const char *mod, const char *value, const char *detail) {
+    char path[MP_PATH], text[640];
+    snprintf(text, sizeof text, "pid=%d\nstart=%lld\nphase=%s\ntone=%s\nmod=%s\nvalue=%s\ndetail=%s\nsince=%lld\n",
+             (int)getpid(), start_time((int)getpid()), phase, tone, mod ? mod : "", value ? value : "", detail ? detail : "",
              (long long)time(NULL));
     mp_data_path(path, sizeof path, TG_MARKET_JOB_FILE);
     mp_write(path, text, strlen(text), 0644);

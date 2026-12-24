@@ -68,52 +68,107 @@ static int run_capture(char *const argv[], char *out, size_t n, int *status) {
     return 0;
 }
 
-/* tgd prints one JSON object: the last line that starts with '{'. */
-static mp_jval *answer_of(const char *out) {
-    const char *line = NULL;
-    size_t len = 0;
-    for (const char *p = out; *p;) {
-        const char *nl = strchr(p, '\n');
-        size_t k = nl ? (size_t)(nl - p) : strlen(p);
-        if (k && p[0] == '{') { line = p; len = k; }
-        if (!nl) break;
-        p = nl + 1;
-    }
-    if (!line) return NULL;
-    char err[MP_ERR] = "";
-    return mp_json_parse(line, len, err, sizeof err);
-}
-
 static int jbool(const mp_jval *o, const char *key) {
     const mp_jval *v = mp_json_get(o, key);
     return v && v->t == MP_BOOL && v->b;
 }
 
-/* The answer, kept whether or not it says ok: a failed commit's answer still names what it published. */
-static int tgd_answer(mp_jval *a, mp_jval **j, char *err, size_t n) {
-    *j = a;
-    if (!a) { snprintf(err, n, "tgd gave no answer"); return -1; }
-    if (!jbool(a, "ok")) {
-        const char *why = mp_json_str(a, "error");
-        snprintf(err, n, "%s", why ? why : "tgd refused");
-        return -1;
-    }
-    return 0;
+/* The last non-empty line of tgd's output: what tgd_fail printed. */
+static void last_line(const char *out, char *dst, size_t n) {
+    const char *end = out + strlen(out);
+    while (end > out && (end[-1] == '\n' || end[-1] == '\r' || end[-1] == ' ')) end--;
+    const char *start = end;
+    while (start > out && start[-1] != '\n') start--;
+    size_t k = (size_t)(end - start);
+    if (k >= n) k = n - 1;
+    memcpy(dst, start, k);
+    dst[k] = 0;
 }
 
-/* `<current>/bin/tgd <args…>` */
+/* `installed <dir>[ in RAM] (install id <id>, previous <prev>)[; …]`: tgd's cmd_commit line. Leaves
+ * each `dst*` empty when its marker is missing. `prev` of "none" is reported as empty. */
+static void parse_installed(const char *out, char *dir, size_t dn, char *id, size_t in, char *prev, size_t pn) {
+    const char *p;
+    dir[0] = id[0] = prev[0] = 0;
+    if ((p = strstr(out, "installed "))) {
+        p += 10;
+        size_t k = strcspn(p, " \t\r\n(");
+        if (k > 0 && k < dn) { memcpy(dir, p, k); dir[k] = 0; }
+    }
+    if ((p = strstr(out, "install id "))) {
+        p += 11;
+        size_t k = strcspn(p, " ,)\r\n");
+        if (k > 0 && k < in) { memcpy(id, p, k); id[k] = 0; }
+    }
+    if ((p = strstr(out, "previous "))) {
+        p += 9;
+        size_t k = strcspn(p, ",)\r\n");
+        while (k > 0 && p[k - 1] == ' ') k--;
+        if (k > 0 && k < pn) { memcpy(prev, p, k); prev[k] = 0; }
+        if (!strcmp(prev, "none")) prev[0] = 0;
+    }
+}
+
+/* JSON-escape `in` into `out` (minimal: " and \ and control chars). */
+static void json_escape(char *out, size_t n, const char *in) {
+    size_t o = 0;
+    for (; *in && o + 2 < n; in++) {
+        unsigned char c = (unsigned char)*in;
+        if (c == '"' || c == '\\') { out[o++] = '\\'; out[o++] = (char)c; }
+        else if (c < 0x20) { if (o + 6 >= n) break; o += (size_t)snprintf(out + o, n - o, "\\u%04x", c); }
+        else out[o++] = (char)c;
+    }
+    out[o] = 0;
+}
+
+/* `<current>/bin/tgd <args…>`. tgd prints plain text and reports via exit status (0 ok, 1 fail,
+ * 2 usage, 3 partly done; AGENTS.md); its commit line names the install id, dir and previous.
+ * Builds a synthetic JSON for the rest of the job (the old wire format) so each caller reads the
+ * same keys whether or not the next tgd is reworked. */
 static int tgd_call(char *const args[], mp_jval **j, char *err, size_t n) {
+    *j = NULL;
     char bin[MP_PATH];
     mp_current_path(bin, sizeof bin, TG_FILE_TGD);
     char *argv[8];
     int k = 0;
     argv[k++] = bin;
+    int is_commit = *args && !strcmp(*args, "commit");
     for (; *args && k < 7; args++) argv[k++] = *args;
     argv[k] = NULL;
-    char out[4096];
+    char out[8192];
     int st = 0;
     if (run_capture(argv, out, sizeof out, &st) < 0) { snprintf(err, n, "cannot run tgd: %s", strerror(errno)); return -1; }
-    return tgd_answer(answer_of(out), j, err, n);
+    int exit_code = WIFEXITED(st) ? WEXITSTATUS(st) : -1;
+    char jerr[MP_ERR] = "", esc[600];
+    char json[1024];
+    /* 0 done; 3 partly done — commit still names the receipt the job can act on */
+    if (exit_code == 0 || exit_code == 3) {
+        char dir[128], id[64], prev[128];
+        parse_installed(out, dir, sizeof dir, id, sizeof id, prev, sizeof prev);
+        if (is_commit && id[0] && dir[0]) {
+            char line[256];
+            last_line(out, line, sizeof line);
+            json_escape(esc, sizeof esc, exit_code == 3 ? line : "");
+            snprintf(json, sizeof json, "{\"ok\":%s,\"install_id\":\"%s\",\"dir\":\"%s\",\"previous\":\"%s\",\"boot_start\":true%s%s%s}",
+                     exit_code == 0 ? "true" : "false", id, dir, prev, exit_code == 3 ? ",\"error\":\"" : "", exit_code == 3 ? esc : "", exit_code == 3 ? "\"" : "");
+        } else {
+            snprintf(json, sizeof json, "{\"ok\":true}");
+        }
+    } else {
+        char line[600];
+        last_line(out, line, sizeof line);
+        if (!line[0]) snprintf(line, sizeof line, "tgd exited with status %d", exit_code);
+        json_escape(esc, sizeof esc, line);
+        snprintf(json, sizeof json, "{\"ok\":false,\"error\":\"%s\"}", esc);
+    }
+    *j = mp_json_parse(json, strlen(json), jerr, sizeof jerr);
+    if (!*j) { snprintf(err, n, "cannot parse tgd answer: %s", jerr[0] ? jerr : "unknown"); return -1; }
+    if (!jbool(*j, "ok")) {
+        const char *why = mp_json_str(*j, "error");
+        snprintf(err, n, "%s", why ? why : "tgd refused");
+        return -1;
+    }
+    return 0;
 }
 
 /* The proxy's archive route (docs/mod-proxy.md): the repository's path under the proxy, then the
@@ -155,8 +210,8 @@ static void session_read(session_t *s) {
     }
 }
 
-static void state(const char *phase, const char *tone, const char *value, const char *detail) {
-    mp_job_state(phase, tone, value, detail);
+static void state(const char *phase, const char *tone, const char *mod, const char *value, const char *detail) {
+    mp_job_state(phase, tone, mod, value, detail);
     /* the Home row reads the status file, not the job's state; the popup may have closed before this
      * job's last word, so the terminal result goes there too (the popup rewrites it while it is open) */
     if (!strcmp(phase, "done")) mp_status(tone, value, detail);
@@ -196,7 +251,7 @@ static int wait_healthy(const char *dir, int settle_s) {
         if (gone > deadline) return -1;
         char value[64];
         snprintf(value, sizeof value, "%lld s", gone / 1000);
-        state("health", "blue", value, "waiting for the new version");
+        state("health", "blue", "", value, "waiting for the new version");
         sleep_ms(TG_INSTALL_POLL_MS);
     }
 }
@@ -213,7 +268,7 @@ int mp_job_run(const char *plan_path) {
     memset(&in, 0, sizeof in);
     signal(SIGPIPE, SIG_IGN);
     /* the lock mp_job_start took: held to the end, so a second install cannot start meanwhile */
-    state("start", "blue", "Starting", "");
+    state("start", "blue", "", "Starting", "");
 
     if (mp_plan_read(&plan, plan_path, err, sizeof err) < 0) goto failed;
     if (mp_installed_is_ram()) {
@@ -245,7 +300,7 @@ int mp_job_run(const char *plan_path) {
         char value[64], detail[200], url[400], dir[MP_PATH], zip[MP_PATH];
         snprintf(value, sizeof value, "%d of %d", i + 1, plan.n);
         snprintf(detail, sizeof detail, "%s %s", t->id, t->version);
-        state("download", "blue", value, detail);
+        state("download", "blue", t->id, value, detail);
         if (archive_url(t, url, sizeof url) < 0) {
             snprintf(err, sizeof err, "%s is not a GitHub repository", t->source);
             goto failed;
@@ -284,7 +339,7 @@ int mp_job_run(const char *plan_path) {
     }
 
     /* the next version's tree, in the platform's upload area: tgd takes it from there */
-    state("build", "blue", "Building", plan.n == 1 ? plan.t[0].id : "the new version");
+    state("build", "blue", plan.n == 1 ? plan.t[0].id : "", "Building", plan.n == 1 ? plan.t[0].id : "the new version");
     {
         unsigned char rnd[8];
         if (getentropy(rnd, sizeof rnd) < 0) { snprintf(err, sizeof err, "no randomness for the stage name"); goto failed; }
@@ -298,7 +353,7 @@ int mp_job_run(const char *plan_path) {
         mp_log('I', "marketplace", "stage %s for %s", stage, dir);
     }
 
-    state("commit", "blue", "Installing", "the new version is written now");
+    state("commit", "blue", plan.n == 1 ? plan.t[0].id : "", "Installing", "the new version is written now");
     int boot_start = 0;
     /* the stage was built from the version that was current when the job started: if another install
      * published one meanwhile, committing would bring its own base back and drop that install. The
@@ -314,7 +369,7 @@ int mp_job_run(const char *plan_path) {
     {
         mp_jval *j = NULL;
         char *args[] = { "commit", stage, NULL };
-        int ok = tgd_call(args, &j, err, sizeof err);
+        int rc = tgd_call(args, &j, err, sizeof err);
         const char *id = j ? mp_json_str(j, "install_id") : NULL, *d = j ? mp_json_str(j, "dir") : NULL;
         const char *p = j ? mp_json_str(j, "previous") : NULL;
         /* tgd can publish the new version and then fail (a sync or remount error after the swap): its
@@ -325,8 +380,8 @@ int mp_job_run(const char *plan_path) {
             snprintf(newdir, sizeof newdir, "%s", d);
             if (p) snprintf(previous, sizeof previous, "%s", p);
             boot_start = jbool(j, "boot_start");
-            if (!ok) mp_log('W', "marketplace", "commit reported an error after publishing %s (%s): checking it", newdir, install_id);
-        } else if (!ok) {
+            if (rc) mp_log('W', "marketplace", "commit reported an error after publishing %s (%s): checking it", newdir, install_id);
+        } else if (rc) {
             mp_json_free(j);
             goto failed;
         } else {
@@ -337,81 +392,31 @@ int mp_job_run(const char *plan_path) {
         mp_json_free(j);
     }
     stage[0] = 0;
-    mp_log('I', "marketplace", "committed %s (%s)", newdir, install_id);
+    (void)boot_start;   /* commit armed boot start; the new version comes up on the next reboot */
+    mp_log('I', "marketplace", "committed %s (%s): takes effect on next reboot", newdir, install_id);
 
-    /* the running session switches in place: no stock UI in between, and the job survives it */
-    state("switch", "blue", "Restarting", newdir);
-    {
-        session_t s;
-        int switched = request_switch();
-        for (int i = 0; switched && i < 80; i++) {
-            sleep_ms(TG_INSTALL_POLL_MS);
-            session_read(&s);
-            if (!strcmp(s.dir, newdir)) break;
-        }
-        if (!switched || strcmp(s.dir, newdir)) {
-            /* a session that does not take the request: stop it and start it again, as a host does */
-            mp_log('W', "marketplace", "the running session did not switch; restarting it");
-            mp_jval *j = NULL;
-            char why[MP_ERR];
-            char *stop[] = { "stop", NULL };
-            if (tgd_call(stop, &j, why, sizeof why) < 0) mp_log('W', "marketplace", "stop: %s", why);
-            mp_json_free(j);
-            char bin[MP_PATH];
-            mp_current_path(bin, sizeof bin, TG_FILE_TGD);
-            char *argv[] = { bin, "start", "--detach", NULL };
-            char out[512];
-            int st = 0;
-            run_capture(argv, out, sizeof out, &st);
-        }
-    }
-
-    if (wait_healthy(newdir, TG_INSTALL_SETTLE_S) < 0) {
-        snprintf(err, sizeof err, "the new version did not become healthy; the previous one comes back");
-        goto failed;
-    }
-
-    /* settled: tgd marks the install good, prunes the previous version and keeps boot start as it was.
-     * A failure here leaves a healthy version that is not settled — not a health failure, so it is
-     * reported as such rather than reverted (host/core/src/install.ts does the same). */
-    char settle_why[MP_ERR] = "";
-    {
-        mp_jval *j = NULL;
-        char why[MP_ERR];
-        char *args[] = { "settle", newdir, install_id, boot_start && boot_armed() ? "arm" : "disarm", NULL };
-        if (tgd_call(args, &j, why, sizeof why) < 0) {
-            snprintf(settle_why, sizeof settle_why, "%s", why);
-            mp_log('W', "marketplace", "settle: %s", why);
-        }
-        mp_json_free(j);
-    }
+    /* no session switch, no settle: an install mid-session makes the stock UI lag while the mods
+     * are reloaded in place. The commit is on /vendor and boot start is armed, so the new version
+     * comes up on the next normal reboot; if the user reboots and it is healthy, tgd auto-settles
+     * on the boot-start path (if not, it reverts). */
     {
         char value[128], detail[128];
         if (plan.n == 1) {
             snprintf(value, sizeof value, "%s %s", plan.t[0].id, plan.t[0].version);
-            snprintf(detail, sizeof detail, "%s", plan.t[0].update ? "updated" : "installed");
+            snprintf(detail, sizeof detail, "%s; reboot to apply", plan.t[0].update ? "update saved" : "installed");
         } else {
             snprintf(value, sizeof value, "%d mods", plan.n);
-            snprintf(detail, sizeof detail, "installed and updated");
+            snprintf(detail, sizeof detail, "saved; reboot to apply");
         }
-        if (settle_why[0]) {
-            /* running and healthy, but the receipt is not recorded: keep it for a retry */
-            char more[128];
-            snprintf(more, sizeof more, "%s, not settled", detail);
-            state("done", "amber", value, more);
-            mp_log('W', "marketplace", "%s runs from %s but was not settled: %s (install ID %s)", newdir, newdir,
-                   settle_why, install_id);
-        } else {
-            state("done", "green", value, detail);
-            mp_log('I', "marketplace", "%s is installed and healthy", newdir);
-        }
+        state("done", "green", plan.n == 1 ? plan.t[0].id : "", value, detail);
+        mp_log('I', "marketplace", "%s saved; reboot to apply", newdir);
     }
     rc = 0;
     goto done;
 
 failed:
     mp_log('E', "marketplace", "install failed: %s", err);
-    state("failed", "red", "Install failed", err);
+    state("failed", "red", plan.n > 0 ? plan.t[0].id : "", "Install failed", err);
     if (stage[0]) mp_rm_rf(stage);
     /* a committed version that did not become healthy goes back to the one before it; the revert
      * stops the session it restores, so the previous version has to be started again (install.ts) */
