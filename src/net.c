@@ -27,6 +27,8 @@ typedef int CURLoption;
 #define OPT_FOLLOWLOCATION 52
 #define OPT_MAXREDIRS 68
 #define OPT_TIMEOUT 13
+#define OPT_LOW_SPEED_LIMIT 19
+#define OPT_LOW_SPEED_TIME 20
 #define OPT_CONNECTTIMEOUT 78
 #define OPT_CAINFO 10065
 #define OPT_SSL_VERIFYPEER 64
@@ -138,8 +140,12 @@ static int get(const char *url, const char *ca, const char *body_path, char **bo
     g_curl.setopt(c, OPT_SSL_VERIFYHOST, 2L);
     g_curl.setopt(c, OPT_FOLLOWLOCATION, 1L);
     g_curl.setopt(c, OPT_MAXREDIRS, 5L);
+    /* TG_PROXY_TIMEOUT_S bounds the connect and stall windows, not the whole download: a slow
+     * but steady transfer must not time out. Abort only when the stream stalls below 1 kB/s
+     * for that long. */
     g_curl.setopt(c, OPT_CONNECTTIMEOUT, (long)TG_PROXY_TIMEOUT_S);
-    g_curl.setopt(c, OPT_TIMEOUT, (long)TG_PROXY_TIMEOUT_S);
+    g_curl.setopt(c, OPT_LOW_SPEED_LIMIT, 1024L);
+    g_curl.setopt(c, OPT_LOW_SPEED_TIME, (long)TG_PROXY_TIMEOUT_S);
     g_curl.setopt(c, OPT_USERAGENT, TG_PROXY_USER_AGENT);
     g_curl.setopt(c, OPT_FAILONERROR, 1L);
     g_curl.setopt(c, OPT_NOSIGNAL, 1L);
@@ -242,7 +248,7 @@ static int declared_bytes(const char *zip, long long *total) {
     const char *path = unzip_path(&applet);
     char *argv[5];
     int k = 0;
-    argv[k++] = (char *)(applet ? "busybox" : path);
+    argv[k++] = (char *)path;
     if (applet) argv[k++] = "unzip";
     argv[k++] = "-l";
     argv[k++] = (char *)zip;
