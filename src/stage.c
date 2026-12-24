@@ -408,32 +408,10 @@ int mp_stage_build(const char *stage, const mp_installed *in, const mp_release *
             }
             if (add_file(&all, &f) < 0) { snprintf(err, en, "out of memory"); goto done; }
         }
-        {
-            char perr[MP_ERR] = "";
-            mp_jval *m = mp_json_parse(r->manifest, strlen(r->manifest), perr, sizeof perr);
-            const mp_jval *images = m ? mp_json_get(m, "images") : NULL;
-            for (int i = 0; images && images->t == MP_ARR && i < images->n; i++) {
-                if (images->items[i]->t != MP_STR) continue;
-                mp_file f;
-                memset(&f, 0, sizeof f);
-                snprintf(f.path, sizeof f.path, "mods/%s/%s/%s", r->id, TG_FILE_MOD_IMAGES, images->items[i]->str);
-                snprintf(f.mode, sizeof f.mode, "%s", "0644");
-                snprintf(f.label, sizeof f.label, "%s", "file");
-                char src[MP_PATH], dst[MP_PATH];
-                snprintf(src, sizeof src, "%s/images/%s", r->dir, images->items[i]->str);
-                snprintf(dst, sizeof dst, "%s/files/%s", stage, f.path);
-                char d[MP_PATH];
-                snprintf(d, sizeof d, "%s", dst);
-                *strrchr(d, '/') = 0;
-                if (mp_mkdirs(d, 0755) < 0 || mp_copy(src, dst, 0644) < 0 || mp_sha256_file(dst, f.sha, &f.size) < 0 ||
-                    add_file(&all, &f) < 0) {
-                    snprintf(err, en, "cannot write the screenshots of %s", r->id);
-                    mp_json_free(m);
-                    goto done;
-                }
-            }
-            mp_json_free(m);
-        }
+        /* Screenshots from the mod's `images` manifest are catalog metadata, not install content:
+         * the mod's release.json (host install.ts's authoritative files list) does not list them,
+         * so staging them under mods/<id>/ marks them as "unlisted installed files" on the next
+         * host apply. The marketplace UI reads them from its own cache (data/) instead. */
         {
             char meta[TG_INSTALL_MAX_META_BYTES + 512];   /* the identity the record is wrapped in */
             if (mp_release_meta(r, meta, sizeof meta) < 0) { snprintf(err, en, "the release of %s is too large", r->id); goto done; }
